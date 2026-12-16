@@ -5,7 +5,7 @@
  * forecast, the yield curve and its regime, the economic calendar, Fed odds and
  * the Helious news wire, from https://api.helious.io.
  *
- *     import { Helious } from "helious";
+ *     import { Helious } from "helious-api";
  *
  *     const client = new Helious();            // reads HELIOUS_API_KEY, or works keyless
  *     const r = await client.auctions({ tenor: "10y", limit: 3 });

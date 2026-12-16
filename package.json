@@ -1,5 +1,5 @@
 {
-  "name": "helious",
+  "name": "helious-api",
   "version": "0.1.0",
   "description": "Helious API client: US Treasury auction results with the tail, scored economic releases, the yield curve regime, the economic calendar, Fed odds and the Helious news wire.",
   "type": "module",
@@ -11,18 +11,42 @@
       "import": "./dist/index.js"
     }
   },
-  "files": ["dist/", "src/", "README.md", "LICENSE", "METHODS.md"],
+  "files": [
+    "dist/",
+    "src/",
+    "README.md",
+    "LICENSE",
+    "METHODS.md"
+  ],
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "generate": "node tools/generate.mjs openapi.json . .",
     "test": "node test/smoke.mjs",
     "prepublishOnly": "npm run build"
   },
-  "engines": { "node": ">=18" },
-  "devDependencies": { "typescript": "^5.6.0" },
-  "keywords": ["helious", "finance", "treasury", "treasury-auctions", "yield-curve", "economic-calendar", "macro", "market-data", "fed", "api-client"],
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "typescript": "^5.6.0"
+  },
+  "keywords": [
+    "helious",
+    "finance",
+    "treasury",
+    "treasury-auctions",
+    "yield-curve",
+    "economic-calendar",
+    "macro",
+    "market-data",
+    "fed",
+    "api-client"
+  ],
   "homepage": "https://helious.io/developers/",
-  "repository": { "type": "git", "url": "git+https://github.com/heliousio/helious-typescript.git" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/heliousio/helious-typescript.git"
+  },
   "bugs": "https://github.com/heliousio/helious-typescript/issues",
   "author": "Helious (https://helious.io)",
   "license": "MIT"

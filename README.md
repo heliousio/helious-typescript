@@ -1,13 +1,13 @@
-# helious
+# helious-api
 
-**The Helious API in TypeScript and JavaScript.** US Treasury auction results with the tail, economic releases scored against forecast, the yield curve and its regime, the economic calendar, Fed rate odds and the Helious news wire, from `https://api.helious.io`.
+**The Helious API in TypeScript and JavaScript.** The npm package is `helious-api`; npm refused the bare name as too close to an existing package. US Treasury auction results with the tail, economic releases scored against forecast, the yield curve and its regime, the economic calendar, Fed rate odds and the Helious news wire, from `https://api.helious.io`.
 
 ```
-npm install helious
+npm install helious-api
 ```
 
 ```ts
-import { Helious } from "helious";
+import { Helious } from "helious-api";
 
 const client = new Helious();                       // reads HELIOUS_API_KEY, or works keyless
 const r = await client.auctions({ tenor: "10y", limit: 3 });
@@ -49,7 +49,7 @@ Each method carries the endpoint's description and every parameter in its doc co
 A non-2xx answer rejects with `HeliousError` carrying `status`, `code` (`rate_limited`, `out_of_credits`, `plan_required`, `bad_request`, `not_found`), `body` and `retryAfter`. Network errors and 502/503/504 are retried twice with backoff before they surface.
 
 ```ts
-import { Helious, HeliousError } from "helious";
+import { Helious, HeliousError } from "helious-api";
 
 try {
   const r = await new Helious().marketContext();
