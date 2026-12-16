@@ -41,6 +41,15 @@ await probe.access();
 if (!receiverOk) fail("fetch was called with the client as its receiver");
 console.log("PASS  fetch receiver is not the client");
 
-const names = Object.getOwnPropertyNames(Helious.prototype).filter((n) => n !== "constructor" && !n.startsWith("_"));
+// A GET whose 2xx body is not JSON is reported once, not retried; an error body is read under the deadline.
+let calls = 0;
+const htmlFetch = async () => { calls++; return new Response("<html>", { status: 200, headers: { "content-type": "text/html" } }); };
+try { await new Helious({ fetch: htmlFetch }).access(); fail("an html body did not throw"); } catch (e) { if (calls !== 1) fail(`a bad body was retried ${calls} times`); console.log("PASS  a bad 2xx body is not retried"); }
+const stallErr = () => new Response(new ReadableStream({ start() {} }), { status: 500 });
+const t1 = Date.now();
+try { await new Helious({ fetch: async () => stallErr(), timeoutMs: 200, maxRetries: 0 }).access(); fail("a stalled error body did not time out"); } catch (e) { if (!(e instanceof HeliousError) || e.code !== "timeout" || Date.now() - t1 > 2000) fail("stalled error body: " + e); console.log("PASS  an error body is read under the deadline"); }
+
+const names = Object.getOwnPropertyNames(Helious.prototype).filter((n) => !["constructor", "attempt", "send", "request", "requestBytes"].includes(n));
+if (names.length !== 32) fail(`expected 32 public methods, found ${names.length}`);
 console.log(`PASS  ${names.length} methods on the client`);
 console.log("ALL SMOKE CHECKS PASSED");
