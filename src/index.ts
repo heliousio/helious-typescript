@@ -62,8 +62,8 @@ export function isLocked(r: Envelope): boolean {
 }
 
 /**
- * A non-2xx answer, or a timeout (status 0, code "timeout"). Codes the API
- * sends: bad_key (401), rate_limited and out_of_credits (429), daily_cap,
+ * A non-2xx answer, or a timeout (status 0, code "timeout"). The codes the API
+ * sends include bad_key (401), rate_limited and out_of_credits (429), daily_cap,
  * bad_request (400), bad_parameter (422), not_found (404), plan_limit (403,
  * the squawk clip), clip_expired, ask_unavailable and ask_paused (503).
  */

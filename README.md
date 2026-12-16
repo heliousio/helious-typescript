@@ -55,7 +55,7 @@ const r = await new Helious().marketContext();
 if (isLocked(r)) console.log("this one needs Pro:", r.data.next_step);
 ```
 
-A non-2xx answer rejects with `HeliousError` carrying `status`, `code`, `body` and `retryAfter`. The codes the API sends: `bad_key` (401), `rate_limited` and `out_of_credits` (429), `daily_cap`, `bad_request` (400), `bad_parameter` (422), `not_found` (404), `plan_limit` (403, the squawk clip), `clip_expired`, `ask_unavailable` and `ask_paused` (503). A timeout rejects with status 0 and code `timeout`.
+A non-2xx answer rejects with `HeliousError` carrying `status`, `code`, `body` and `retryAfter`. The codes the API sends include `bad_key` (401), `rate_limited` and `out_of_credits` (429), `daily_cap`, `bad_request` (400), `bad_parameter` (422), `not_found` (404), `plan_limit` (403, the squawk clip), `clip_expired`, `ask_unavailable` and `ask_paused` (503). A timeout rejects with status 0 and code `timeout`.
 
 ```ts
 import { Helious, HeliousError } from "helious-api";
