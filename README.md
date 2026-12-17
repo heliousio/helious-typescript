@@ -6,6 +6,8 @@
 npm install helious-api
 ```
 
+The example uses `import` and top-level `await`, so run `npm pkg set type=module` first in a project made by `npm init -y` (npm writes `"type": "commonjs"`), or save the file as `.mjs`.
+
 ```ts
 import { Helious } from "helious-api";
 
@@ -15,6 +17,14 @@ const r = await client.auctions({ tenor: "10y", limit: 3 });
 console.log(r.summary);     // one sentence with the numbers in it
 console.log(r.source.url);  // the Helious page to credit
 r.data.auctions;            // the raw rows, documented per endpoint
+```
+
+In CommonJS (a `.cjs` file, or a project without `"type": "module"`), on Node 20.19+ or 22.12+:
+
+```js
+const { Helious } = require("helious-api");
+
+new Helious().auctions({ tenor: "10y", limit: 3 }).then((r) => console.log(r.summary));
 ```
 
 Every method resolves to the same envelope the API sends: `summary` (the answer as a sentence), `source` (who to credit and the page to link), `data` (the raw payload) and `meta`. The sentence is the same one the Helious MCP tool would say, so a script and an assistant agree.
@@ -29,7 +39,7 @@ On Free, Squawk and Starter, every data method apart from the squawk can take `{
 
 ## Methods
 
-Thirty-two methods, one per public endpoint. The names follow the data, not the URL. See [METHODS.md](METHODS.md) for the full table.
+Thirty-two methods, one per public endpoint. The names follow the data, not the URL. See [METHODS.md](https://github.com/heliousio/helious-typescript/blob/main/METHODS.md) for the full table.
 
 | Area | Methods |
 |---|---|
@@ -42,7 +52,9 @@ Thirty-two methods, one per public endpoint. The names follow the data, not the 
 | Ask Helious | `ask` |
 | The squawk | `squawk`, `squawkClip` |
 
-Each method carries the endpoint's description and every parameter in its doc comment, so your editor shows them. Parameters are typed; the `data` part of the envelope is `any`, because the API documents it per endpoint and a wrong static type would be worse than none.
+Options are read in camelCase (`daysAhead`) or in the API's own snake_case (`days_ahead`), the spelling the REST docs, the Python client and the MCP tools use. An option a method does not take makes the call reject with a `TypeError` before any request is sent, so a typo is never charged; `await` the call inside `try` to catch it. `calendarHistory` and `ask` also take their one required option as a plain string: `calendarHistory("cpi")` is `calendarHistory({ event: "cpi" })`, and `ask("...")` is `ask({ question: "..." })`.
+
+Each method carries the endpoint's description and every parameter in its doc comment, so your editor shows them. Parameters are typed (camelCase only); the `data` part of the envelope is `any`, because the API documents it per endpoint and a wrong static type would be worse than none.
 
 ## Errors
 
@@ -55,7 +67,9 @@ const r = await new Helious().marketContext();
 if (isLocked(r)) console.log("this one needs Pro:", r.data.next_step);
 ```
 
-A non-2xx answer rejects with `HeliousError` carrying `status`, `code`, `body` and `retryAfter`. The codes the API sends include `bad_key` (401), `rate_limited` and `out_of_credits` (429), `daily_cap`, `bad_request` (400), `bad_parameter` (422), `not_found` (404), `plan_limit` (403, the squawk clip), `clip_expired`, `ask_unavailable` and `ask_paused` (503). A timeout rejects with status 0 and code `timeout`.
+A non-2xx answer rejects with `HeliousError` carrying `status`, `code`, `body` and `retryAfter`. A 400 code names what was refused: `unknown_event`, `unknown_country`, `unknown_detail`, `unknown_extended`, `unknown_lane` and `not_in_record` are among them, and `ask` answers `bad_request` for a missing question or one over 600 characters. None of these 400s is charged. A parameter that does not parse, such as `limit: "abc"`, or a `limit` below 1, is refused with 422 `bad_parameter` and is not charged. The other codes include `bad_key` (401), `rate_limited` and `out_of_credits` (429), `daily_cap`, `not_found` (404), `plan_limit` (403, the squawk clip), `clip_expired`, `ask_unavailable` and `ask_paused` (503).
+
+A timeout rejects with `HeliousError` status 0 and code `timeout`. A network failure (connection refused, DNS) is not a `HeliousError`: once the retries are spent, the call rejects with the error the runtime's `fetch` threw, which in Node is `TypeError: fetch failed`.
 
 ```ts
 import { Helious, HeliousError } from "helious-api";
@@ -87,7 +101,7 @@ node tools/generate.mjs openapi.json ../helious-python .
 npm run build && npm test
 ```
 
-The smoke test calls only `/v1/access` and `/v1/build-plan`, which are free, so it costs no credits.
+`npm test` runs `test/params.mjs`, which is offline on a fake fetch, then the smoke test. The smoke test calls only `/v1/access` and `/v1/build-plan`, which are free, so it costs no credits.
 
 ## Links
 

@@ -18,7 +18,11 @@
  * payload) and meta. A plan wall is not an error: the call resolves with
  * data.locked set and next_step saying what the plan would need. A non-2xx
  * answer rejects with HeliousError carrying the HTTP status and the API's
- * error code; a timeout rejects with HeliousError code "timeout".
+ * error code; a timeout rejects with HeliousError code "timeout". A network
+ * failure rejects with the error the runtime's fetch threw (a TypeError in
+ * Node). An option the method does not take throws a TypeError before any
+ * request; options read as camelCase (daysAhead) or the API's snake_case
+ * (days_ahead).
  *
  * Retries: GET requests are retried twice on a network failure or a
  * 502/503/504, unless the server asks for a longer wait. POST requests (Ask
@@ -29,7 +33,7 @@
  * tools/generate.mjs in the repository. Edit the generator, not this file.
  */
 
-export const VERSION = "0.1.2";
+export const VERSION = "0.1.3";
 export const DEFAULT_BASE_URL = "https://api.helious.io";
 export const DEFAULT_TIMEOUT_MS = 30000;
 export const SLOW_TIMEOUT_MS = 120000;
@@ -62,10 +66,14 @@ export function isLocked(r: Envelope): boolean {
 }
 
 /**
- * A non-2xx answer, or a timeout (status 0, code "timeout"). The codes the API
- * sends include bad_key (401), rate_limited and out_of_credits (429), daily_cap,
- * bad_request (400), bad_parameter (422), not_found (404), plan_limit (403,
- * the squawk clip), clip_expired, ask_unavailable and ask_paused (503).
+ * A non-2xx answer, or a timeout (status 0, code "timeout"). A 400 code names
+ * what was refused, such as unknown_event, unknown_country, unknown_detail,
+ * unknown_extended, unknown_lane or not_in_record; ask answers bad_request
+ * (400) for a missing or too-long question. A parameter that does not parse
+ * (limit "abc") is bad_parameter (422). The other codes include bad_key (401),
+ * rate_limited and out_of_credits (429), daily_cap, not_found (404),
+ * plan_limit (403, the squawk clip), clip_expired, ask_unavailable and
+ * ask_paused (503).
  */
 export class HeliousError extends Error {
   status: number;
@@ -115,6 +123,38 @@ function cleanBody(fields: Record<string, unknown>): Record<string, unknown> {
 
 function seg(value: string | number): string {
   return encodeURIComponent(String(value));
+}
+
+/**
+ * A method's options, read once before any request: each camelCase key, else
+ * the API's snake_case name for it (daysAhead or days_ahead). A key that is
+ * neither, or a required option left out, throws a TypeError, so a typo is
+ * never sent as a request that is charged and answers the default.
+ */
+function readParams(method: string, params: unknown, keys: Record<string, string>, required: string[], shorthand?: string): Record<string, unknown> {
+  if (shorthand !== undefined && typeof params === "string") params = { [shorthand]: params };
+  if (params === undefined || params === null) params = {};
+  if (typeof params !== "object" || Array.isArray(params)) {
+    throw new TypeError(`helious: ${method}() takes an options object${shorthand ? ` or the ${shorthand} as a string` : ""}, not ${Array.isArray(params) ? "an array" : typeof params}`);
+  }
+  const given = params as Record<string, unknown>;
+  const known = new Set<string>();
+  for (const [camel, snake] of Object.entries(keys)) known.add(camel).add(snake);
+  const unknown = Object.keys(given).filter((k) => !known.has(k));
+  if (unknown.length) {
+    const names = Object.keys(keys);
+    const snakes = Object.entries(keys).filter(([c, s]) => c !== s).map(([, s]) => s);
+    throw new TypeError(
+      `helious: ${method}() has no option ${unknown.map((k) => JSON.stringify(k)).join(", ")}. ` +
+        `It takes ${names.length ? names.join(", ") : "no options"}${snakes.length ? ` (or the API's names: ${snakes.join(", ")})` : ""}.`,
+    );
+  }
+  const out: Record<string, unknown> = {};
+  for (const [camel, snake] of Object.entries(keys)) out[camel] = given[camel] !== undefined && given[camel] !== null ? given[camel] : given[snake];
+  for (const r of required) {
+    if (out[r] === undefined || out[r] === null) throw new TypeError(`helious: ${method}() needs ${r}`);
+  }
+  return out;
 }
 
 function envKey(): string | undefined {
@@ -277,8 +317,9 @@ export class Helious {
    *
    * GET /v1/build-plan
    */
-  buildPlan(params?: BuildPlanParams): Promise<Envelope> {
-    return this.request("GET", "/v1/build-plan", { query: clean({ "goal": params?.goal, "cadence": params?.cadence, "language": params?.language, "client": params?.client }) });
+  async buildPlan(params?: BuildPlanParams): Promise<Envelope> {
+    const p = readParams("buildPlan", params, { goal: "goal", cadence: "cadence", language: "language", client: "client" }, []);
+    return this.request("GET", "/v1/build-plan", { query: clean({ "goal": p.goal, "cadence": p.cadence, "language": p.language, "client": p.client }) });
   }
 
   /**
@@ -290,8 +331,9 @@ export class Helious {
    *
    * GET /v1/context
    */
-  marketContext(params?: MarketContextParams): Promise<Envelope> {
-    return this.request("GET", "/v1/context", { query: clean({ "fresh": params?.fresh }) });
+  async marketContext(params?: MarketContextParams): Promise<Envelope> {
+    const p = readParams("marketContext", params, { fresh: "fresh" }, []);
+    return this.request("GET", "/v1/context", { query: clean({ "fresh": p.fresh }) });
   }
 
   /**
@@ -303,8 +345,9 @@ export class Helious {
    *
    * GET /v1/rates
    */
-  rates(params?: RatesParams): Promise<Envelope> {
-    return this.request("GET", "/v1/rates", { query: clean({ "fresh": params?.fresh }) });
+  async rates(params?: RatesParams): Promise<Envelope> {
+    const p = readParams("rates", params, { fresh: "fresh" }, []);
+    return this.request("GET", "/v1/rates", { query: clean({ "fresh": p.fresh }) });
   }
 
   /**
@@ -316,8 +359,9 @@ export class Helious {
    *
    * GET /v1/treasury
    */
-  treasuryCurve(params?: TreasuryCurveParams): Promise<Envelope> {
-    return this.request("GET", "/v1/treasury", { query: clean({ "fresh": params?.fresh }) });
+  async treasuryCurve(params?: TreasuryCurveParams): Promise<Envelope> {
+    const p = readParams("treasuryCurve", params, { fresh: "fresh" }, []);
+    return this.request("GET", "/v1/treasury", { query: clean({ "fresh": p.fresh }) });
   }
 
   /**
@@ -329,8 +373,9 @@ export class Helious {
    *
    * GET /v1/curve
    */
-  curveRegime(params?: CurveRegimeParams): Promise<Envelope> {
-    return this.request("GET", "/v1/curve", { query: clean({ "since": params?.since, "limit": params?.limit, "fresh": params?.fresh }) });
+  async curveRegime(params?: CurveRegimeParams): Promise<Envelope> {
+    const p = readParams("curveRegime", params, { since: "since", limit: "limit", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/curve", { query: clean({ "since": p.since, "limit": p.limit, "fresh": p.fresh }) });
   }
 
   /**
@@ -342,8 +387,9 @@ export class Helious {
    *
    * GET /v1/yields
    */
-  yields(params?: YieldsParams): Promise<Envelope> {
-    return this.request("GET", "/v1/yields", { query: clean({ "since": params?.since, "before": params?.before, "limit": params?.limit, "fresh": params?.fresh }) });
+  async yields(params?: YieldsParams): Promise<Envelope> {
+    const p = readParams("yields", params, { since: "since", before: "before", limit: "limit", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/yields", { query: clean({ "since": p.since, "before": p.before, "limit": p.limit, "fresh": p.fresh }) });
   }
 
   /**
@@ -355,8 +401,9 @@ export class Helious {
    *
    * GET /v1/rate-odds
    */
-  rateOdds(params?: RateOddsParams): Promise<Envelope> {
-    return this.request("GET", "/v1/rate-odds", { query: clean({ "fresh": params?.fresh }) });
+  async rateOdds(params?: RateOddsParams): Promise<Envelope> {
+    const p = readParams("rateOdds", params, { fresh: "fresh" }, []);
+    return this.request("GET", "/v1/rate-odds", { query: clean({ "fresh": p.fresh }) });
   }
 
   /**
@@ -368,8 +415,9 @@ export class Helious {
    *
    * GET /v1/rate-path
    */
-  ratePath(params?: RatePathParams): Promise<Envelope> {
-    return this.request("GET", "/v1/rate-path", { query: clean({ "lane": params?.lane, "history": params?.history, "days": params?.days, "fresh": params?.fresh }) });
+  async ratePath(params?: RatePathParams): Promise<Envelope> {
+    const p = readParams("ratePath", params, { lane: "lane", history: "history", days: "days", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/rate-path", { query: clean({ "lane": p.lane, "history": p.history, "days": p.days, "fresh": p.fresh }) });
   }
 
   /**
@@ -381,8 +429,9 @@ export class Helious {
    *
    * GET /v1/auctions
    */
-  auctions(params?: AuctionsParams): Promise<Envelope> {
-    return this.request("GET", "/v1/auctions", { query: clean({ "limit": params?.limit, "tenor": params?.tenor, "fresh": params?.fresh }) });
+  async auctions(params?: AuctionsParams): Promise<Envelope> {
+    const p = readParams("auctions", params, { limit: "limit", tenor: "tenor", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/auctions", { query: clean({ "limit": p.limit, "tenor": p.tenor, "fresh": p.fresh }) });
   }
 
   /**
@@ -394,8 +443,9 @@ export class Helious {
    *
    * GET /v1/treasury-issuance
    */
-  treasuryIssuance(params?: TreasuryIssuanceParams): Promise<Envelope> {
-    return this.request("GET", "/v1/treasury-issuance", { query: clean({ "measures": params?.measures, "history": params?.history, "fresh": params?.fresh }) });
+  async treasuryIssuance(params?: TreasuryIssuanceParams): Promise<Envelope> {
+    const p = readParams("treasuryIssuance", params, { measures: "measures", history: "history", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/treasury-issuance", { query: clean({ "measures": p.measures, "history": p.history, "fresh": p.fresh }) });
   }
 
   /**
@@ -407,8 +457,9 @@ export class Helious {
    *
    * GET /v1/calendar
    */
-  calendar(params?: CalendarParams): Promise<Envelope> {
-    return this.request("GET", "/v1/calendar", { query: clean({ "days_back": params?.daysBack, "days_ahead": params?.daysAhead, "country": params?.country, "limit": params?.limit, "detail": params?.detail, "extended": params?.extended, "fresh": params?.fresh }) });
+  async calendar(params?: CalendarParams): Promise<Envelope> {
+    const p = readParams("calendar", params, { daysBack: "days_back", daysAhead: "days_ahead", country: "country", limit: "limit", detail: "detail", extended: "extended", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/calendar", { query: clean({ "days_back": p.daysBack, "days_ahead": p.daysAhead, "country": p.country, "limit": p.limit, "detail": p.detail, "extended": p.extended, "fresh": p.fresh }) });
   }
 
   /**
@@ -416,12 +467,13 @@ export class Helious {
    *
    * One release's consensus record, newest first: for each past print the consensus that stood, the first actual, the previous and the revised prior, with its surprise. Helious holds this record for every numeric release on its calendar for the US, the euro area, the UK, Japan and Germany, as far back as your plan's history window reads (12 months on Starter, 24 on Pro, 10 years on Ultimate). These rows are held, not captured: Helious's own captured first prints are the prints on /v1/series/{slug}. The rows follow your plan's history window (1 day keyless, none on Free, 12 months Starter, 24 months Pro, 10 years Ultimate), at most 520 rows a call. data carries event (name, country, slug where the release has a /v1/series hub, canon, unit, scale), rows, count and since (where this answer's window starts). Where the record runs past your window, meta.clamped is true and plan_limit names the plan that reads further back; where no plan reads further, record_start says so. On the free tiers a print younger than 60 minutes is left out until the hour passes. A release dated ahead is on /v1/calendar, not here.
    *
-   * @param params event, country, since, limit, fresh
+   * @param params event, country, since, limit, fresh (or event alone, as a string)
    *
    * GET /v1/calendar/history
    */
-  calendarHistory(params: CalendarHistoryParams): Promise<Envelope> {
-    return this.request("GET", "/v1/calendar/history", { query: clean({ "event": params?.event, "country": params?.country, "since": params?.since, "limit": params?.limit, "fresh": params?.fresh }) });
+  async calendarHistory(params: CalendarHistoryParams | string): Promise<Envelope> {
+    const p = readParams("calendarHistory", params, { event: "event", country: "country", since: "since", limit: "limit", fresh: "fresh" }, ["event"], "event");
+    return this.request("GET", "/v1/calendar/history", { query: clean({ "event": p.event, "country": p.country, "since": p.since, "limit": p.limit, "fresh": p.fresh }) });
   }
 
   /**
@@ -433,8 +485,9 @@ export class Helious {
    *
    * GET /v1/inflation
    */
-  inflation(params?: InflationParams): Promise<Envelope> {
-    return this.request("GET", "/v1/inflation", { query: clean({ "measures": params?.measures, "history": params?.history, "window": params?.window, "fresh": params?.fresh }) });
+  async inflation(params?: InflationParams): Promise<Envelope> {
+    const p = readParams("inflation", params, { measures: "measures", history: "history", window: "window", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/inflation", { query: clean({ "measures": p.measures, "history": p.history, "window": p.window, "fresh": p.fresh }) });
   }
 
   /**
@@ -446,8 +499,9 @@ export class Helious {
    *
    * GET /v1/jobs
    */
-  jobs(params?: JobsParams): Promise<Envelope> {
-    return this.request("GET", "/v1/jobs", { query: clean({ "measures": params?.measures, "history": params?.history, "window": params?.window, "fresh": params?.fresh }) });
+  async jobs(params?: JobsParams): Promise<Envelope> {
+    const p = readParams("jobs", params, { measures: "measures", history: "history", window: "window", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/jobs", { query: clean({ "measures": p.measures, "history": p.history, "window": p.window, "fresh": p.fresh }) });
   }
 
   /**
@@ -457,8 +511,9 @@ export class Helious {
    *
    * GET /v1/series
    */
-  seriesList(params?: SeriesListParams): Promise<Envelope> {
-    return this.request("GET", "/v1/series", { query: clean({ "fresh": params?.fresh }) });
+  async seriesList(params?: SeriesListParams): Promise<Envelope> {
+    const p = readParams("seriesList", params, { fresh: "fresh" }, []);
+    return this.request("GET", "/v1/series", { query: clean({ "fresh": p.fresh }) });
   }
 
   /**
@@ -471,8 +526,9 @@ export class Helious {
    *
    * GET /v1/series/{slug}
    */
-  series(slug: string, params?: SeriesParams): Promise<Envelope> {
-    return this.request("GET", `/v1/series/${seg(slug)}`, { query: clean({ "fresh": params?.fresh }) });
+  async series(slug: string, params?: SeriesParams): Promise<Envelope> {
+    const p = readParams("series", params, { fresh: "fresh" }, []);
+    return this.request("GET", `/v1/series/${seg(slug)}`, { query: clean({ "fresh": p.fresh }) });
   }
 
   /**
@@ -484,8 +540,9 @@ export class Helious {
    *
    * GET /v1/earnings
    */
-  earnings(params?: EarningsParams): Promise<Envelope> {
-    return this.request("GET", "/v1/earnings", { query: clean({ "symbol": params?.symbol, "limit": params?.limit, "fresh": params?.fresh }) });
+  async earnings(params?: EarningsParams): Promise<Envelope> {
+    const p = readParams("earnings", params, { symbol: "symbol", limit: "limit", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/earnings", { query: clean({ "symbol": p.symbol, "limit": p.limit, "fresh": p.fresh }) });
   }
 
   /**
@@ -497,8 +554,9 @@ export class Helious {
    *
    * GET /v1/feed
    */
-  feed(params?: FeedParams): Promise<Envelope> {
-    return this.request("GET", "/v1/feed", { query: clean({ "q": params?.q, "categories": params?.categories, "kind": params?.kind, "topics": params?.topics, "since": params?.since, "limit": params?.limit, "fresh": params?.fresh }) });
+  async feed(params?: FeedParams): Promise<Envelope> {
+    const p = readParams("feed", params, { q: "q", categories: "categories", kind: "kind", topics: "topics", since: "since", limit: "limit", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/feed", { query: clean({ "q": p.q, "categories": p.categories, "kind": p.kind, "topics": p.topics, "since": p.since, "limit": p.limit, "fresh": p.fresh }) });
   }
 
   /**
@@ -510,8 +568,9 @@ export class Helious {
    *
    * GET /v1/fx
    */
-  fxBoard(params?: FxBoardParams): Promise<Envelope> {
-    return this.request("GET", "/v1/fx", { query: clean({ "since": params?.since, "limit": params?.limit, "fresh": params?.fresh }) });
+  async fxBoard(params?: FxBoardParams): Promise<Envelope> {
+    const p = readParams("fxBoard", params, { since: "since", limit: "limit", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/fx", { query: clean({ "since": p.since, "limit": p.limit, "fresh": p.fresh }) });
   }
 
   /**
@@ -523,8 +582,9 @@ export class Helious {
    *
    * GET /v1/vol
    */
-  volBoard(params?: VolBoardParams): Promise<Envelope> {
-    return this.request("GET", "/v1/vol", { query: clean({ "since": params?.since, "limit": params?.limit, "fresh": params?.fresh }) });
+  async volBoard(params?: VolBoardParams): Promise<Envelope> {
+    const p = readParams("volBoard", params, { since: "since", limit: "limit", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/vol", { query: clean({ "since": p.since, "limit": p.limit, "fresh": p.fresh }) });
   }
 
   /**
@@ -536,8 +596,9 @@ export class Helious {
    *
    * GET /v1/implied-move
    */
-  impliedMove(params?: ImpliedMoveParams): Promise<Envelope> {
-    return this.request("GET", "/v1/implied-move", { query: clean({ "fresh": params?.fresh }) });
+  async impliedMove(params?: ImpliedMoveParams): Promise<Envelope> {
+    const p = readParams("impliedMove", params, { fresh: "fresh" }, []);
+    return this.request("GET", "/v1/implied-move", { query: clean({ "fresh": p.fresh }) });
   }
 
   /**
@@ -549,8 +610,9 @@ export class Helious {
    *
    * GET /v1/correlations
    */
-  correlations(params?: CorrelationsParams): Promise<Envelope> {
-    return this.request("GET", "/v1/correlations", { query: clean({ "since": params?.since, "limit": params?.limit, "fresh": params?.fresh }) });
+  async correlations(params?: CorrelationsParams): Promise<Envelope> {
+    const p = readParams("correlations", params, { since: "since", limit: "limit", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/correlations", { query: clean({ "since": p.since, "limit": p.limit, "fresh": p.fresh }) });
   }
 
   /**
@@ -562,8 +624,9 @@ export class Helious {
    *
    * GET /v1/imbalance
    */
-  imbalance(params?: ImbalanceParams): Promise<Envelope> {
-    return this.request("GET", "/v1/imbalance", { query: clean({ "since": params?.since, "limit": params?.limit, "fresh": params?.fresh }) });
+  async imbalance(params?: ImbalanceParams): Promise<Envelope> {
+    const p = readParams("imbalance", params, { since: "since", limit: "limit", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/imbalance", { query: clean({ "since": p.since, "limit": p.limit, "fresh": p.fresh }) });
   }
 
   /**
@@ -576,8 +639,9 @@ export class Helious {
    *
    * GET /v1/imbalance/{symbol}
    */
-  imbalanceFor(symbol: string, params?: ImbalanceForParams): Promise<Envelope> {
-    return this.request("GET", `/v1/imbalance/${seg(symbol)}`, { query: clean({ "date": params?.date, "fresh": params?.fresh }) });
+  async imbalanceFor(symbol: string, params?: ImbalanceForParams): Promise<Envelope> {
+    const p = readParams("imbalanceFor", params, { date: "date", fresh: "fresh" }, []);
+    return this.request("GET", `/v1/imbalance/${seg(symbol)}`, { query: clean({ "date": p.date, "fresh": p.fresh }) });
   }
 
   /**
@@ -589,8 +653,9 @@ export class Helious {
    *
    * GET /v1/score
    */
-  momentumScore(params?: MomentumScoreParams): Promise<Envelope> {
-    return this.request("GET", "/v1/score", { query: clean({ "since": params?.since, "limit": params?.limit, "fresh": params?.fresh }) });
+  async momentumScore(params?: MomentumScoreParams): Promise<Envelope> {
+    const p = readParams("momentumScore", params, { since: "since", limit: "limit", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/score", { query: clean({ "since": p.since, "limit": p.limit, "fresh": p.fresh }) });
   }
 
   /**
@@ -602,8 +667,9 @@ export class Helious {
    *
    * GET /v1/nasdaq100
    */
-  nasdaq100(params?: Nasdaq100Params): Promise<Envelope> {
-    return this.request("GET", "/v1/nasdaq100", { query: clean({ "limit": params?.limit, "symbol": params?.symbol, "fresh": params?.fresh }) });
+  async nasdaq100(params?: Nasdaq100Params): Promise<Envelope> {
+    const p = readParams("nasdaq100", params, { limit: "limit", symbol: "symbol", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/nasdaq100", { query: clean({ "limit": p.limit, "symbol": p.symbol, "fresh": p.fresh }) });
   }
 
   /**
@@ -615,8 +681,9 @@ export class Helious {
    *
    * GET /v1/hormuz
    */
-  hormuzTransits(params?: HormuzTransitsParams): Promise<Envelope> {
-    return this.request("GET", "/v1/hormuz", { query: clean({ "days": params?.days, "fresh": params?.fresh }) });
+  async hormuzTransits(params?: HormuzTransitsParams): Promise<Envelope> {
+    const p = readParams("hormuzTransits", params, { days: "days", fresh: "fresh" }, []);
+    return this.request("GET", "/v1/hormuz", { query: clean({ "days": p.days, "fresh": p.fresh }) });
   }
 
   /**
@@ -624,12 +691,13 @@ export class Helious {
    *
    * The terminal's assistant, the same engine and the same credit wallet. Pro and Ultimate only: every other plan receives the upgrade steps in the normal envelope and spends nothing. Send a JSON body with question and, to continue a conversation, the thread_id an earlier answer returned. The default answer is one JSON envelope: the answer's first paragraph as the summary, then answer, thread_id, the sources it read, any charts and what was charged (also in meta and the X-Credits-Charged and X-Credits-Remaining headers). With stream=1 (or Accept: text/event-stream) the answer streams as the terminal's server-sent events: meta, thinking, delta, chart, sources, done, or wall, refused, error. The delta events are the draft as it is written; the text in done is the answer, with any words the draft dropped left out, and done carries credits_charged. A question costs 10 credits on Pro and nothing on Ultimate, which has a fair use of 100 questions a day shared with the terminal; at most 4 a minute on every plan. A refusal, a wall, an error and a JSON caller that hangs up before the answer is complete cost nothing.
    *
-   * @param params question, threadId, tz
+   * @param params question, threadId, tz (or question alone, as a string)
    *
    * POST /v1/ask
    */
-  ask(params: AskParams): Promise<Envelope> {
-    return this.request("POST", "/v1/ask", { query: clean({  }), body: cleanBody({ "question": params.question, "thread_id": params?.threadId, "tz": params?.tz }), slow: true });
+  async ask(params: AskParams | string): Promise<Envelope> {
+    const p = readParams("ask", params, { question: "question", threadId: "thread_id", tz: "tz" }, ["question"], "question");
+    return this.request("POST", "/v1/ask", { query: clean({  }), body: cleanBody({ "question": p.question, "thread_id": p.threadId, "tz": p.tz }), slow: true });
   }
 
   /**
@@ -641,8 +709,9 @@ export class Helious {
    *
    * GET /v1/squawk
    */
-  squawk(params?: SquawkParams): Promise<Envelope> {
-    return this.request("GET", "/v1/squawk", { query: clean({ "limit": params?.limit }) });
+  async squawk(params?: SquawkParams): Promise<Envelope> {
+    const p = readParams("squawk", params, { limit: "limit" }, []);
+    return this.request("GET", "/v1/squawk", { query: clean({ "limit": p.limit }) });
   }
 
   /**
