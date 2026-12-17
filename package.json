@@ -1,6 +1,6 @@
 {
   "name": "helious-api",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Helious API client: US Treasury auction results with the tail, scored economic releases, the yield curve regime, the economic calendar, Fed odds and the Helious news wire.",
   "type": "module",
   "main": "./dist/index.js",
