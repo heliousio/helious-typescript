@@ -29,7 +29,7 @@
  * tools/generate.mjs in the repository. Edit the generator, not this file.
  */
 
-export const VERSION = "0.1.1";
+export const VERSION = "0.1.2";
 export const DEFAULT_BASE_URL = "https://api.helious.io";
 export const DEFAULT_TIMEOUT_MS = 30000;
 export const SLOW_TIMEOUT_MS = 120000;
@@ -284,7 +284,7 @@ export class Helious {
   /**
    * Why the market is moving: cross-asset context in one call.
    *
-   * The whole cross-asset board (equities, the Treasury curve with its regime, FX, volatility, commodities and credit ETF proxies), every scored economic release behind it, and the Helious desk's read on what is driving the session. The read characterises the session rather than grading itself: event-driven (a print explains it and the tape confirms), event-adjacent (a print landed but the tape has not confirmed it), flow-driven (no scheduled catalyst, so positioning rather than data) or quiet. It is framed by the regime yields and stocks have actually been trading in, measured over Helious's own reaction archive. Start here for any 'why is the market doing this' question: it replaces five separate calls. Credit spreads ride along as measured high-yield and investment-grade OAS (daily index closes from FRED); HYG and LQD appear beside them as clearly labelled ETF price proxies, never as spreads. Prices in this answer are live on Pro and Ultimate; below those plans the price boards answer with the upgrade steps instead of numbers, though Starter still gets the Treasury curve 60 minutes behind.
+   * The whole cross-asset board (equities, the Treasury curve with its regime, FX, volatility, commodities and credit ETF proxies), every scored economic release behind it, and the Helious desk's read on what is driving the session. The read characterises the session rather than grading itself: event-driven (a print explains it and the tape confirms), event-adjacent (a print landed but the tape has not confirmed it), flow-driven (no scheduled catalyst, so positioning rather than data) or quiet. It is framed by the regime yields and stocks have actually been trading in, measured over Helious's own reaction archive. Start here for any 'why is the market doing this' question: it replaces five separate calls. Credit spreads ride along as measured high-yield and investment-grade OAS (daily index closes); HYG and LQD appear beside them as clearly labelled ETF price proxies, never as spreads. Prices in this answer are live on Pro and Ultimate; below those plans the price boards answer with the upgrade steps instead of numbers, though Starter still gets the Treasury curve 60 minutes behind.
    *
    * @param params fresh
    *
@@ -375,7 +375,7 @@ export class Helious {
   /**
    * Treasury auction results with the tail, in context.
    *
-   * High yield, bid-to-cover, the tail against the when-issued yield, and who bought, per auction, within your plan's depth. tail_bps is null for bills, which have no when-issued market, and for any auction whose when-issued print was not captured; a negative tail_bps is a stop-through (the auction cleared below the when-issued yield, i.e. strong demand). Every row also carries vs_12m: that tenor's trailing twelve-auction averages for the tail, bid-to-cover and bidder split (withheld under 3 priors), plus pctile (the print's rank in the tenor's full captured history, withheld under 12 priors) and a significance note like 'the weakest bid-to-cover since 2024-03-12' when a print is beyond everything back at least a year. The print arrives with its own norm, so an agent can judge it without fetching history. The dataset is complete back through the official record: `record` marks each row desk (captured live by Helious, may carry a tail) or official (TreasuryDirect backfill, no tail: TD does not publish when-issued yields). Pass `tenor` to ask about one part of the curve, which is what answers "how did the last 10-year auction go". With one tenor (tenor=10y), the answer adds stop_history: the stop yield of every auction of that tenor from the official record, as [date, yield] rows inside your plan's history window (10 years on Ultimate).
+   * High yield, bid-to-cover, the tail against the when-issued yield, and who bought, per auction, within your plan's depth. tail_bps is null for bills, which have no when-issued market, and for any auction whose when-issued print was not captured; a negative tail_bps is a stop-through (the auction cleared below the when-issued yield, i.e. strong demand). Every row also carries vs_12m: that tenor's trailing twelve-auction averages for the tail, bid-to-cover and bidder split (withheld under 3 priors), plus pctile (the print's rank in the tenor's full captured history, withheld under 12 priors) and a significance note like 'the weakest bid-to-cover since 2024-03-12' when a print is beyond everything back at least a year. The print arrives with its own norm, so an agent can judge it without fetching history. The dataset is complete back through the official record: `record` marks each row desk (captured live by Helious, may carry a tail) or official (from the official auction record, no tail: the official record carries no when-issued yield). Pass `tenor` to ask about one part of the curve, which is what answers "how did the last 10-year auction go". With one tenor (tenor=10y), the answer adds stop_history: the stop yield of every auction of that tenor from the official record, as [date, yield] rows inside your plan's history window (10 years on Ultimate).
    *
    * @param params limit, tenor, fresh
    *
@@ -729,7 +729,7 @@ export interface RateOddsParams {
 }
 
 export interface RatePathParams {
-  /** One lane only: sr3 for three-month SOFR, ff for fed funds. Omit for both. */
+  /** One lane only: sr3 for three-month SOFR, ff for fed funds. Omit for both. Any other value is refused with 400, code unknown_lane, and nothing is charged. */
   lane?: string;
   /** Add each contract's own daily run of implied rates. */
   history?: boolean;
